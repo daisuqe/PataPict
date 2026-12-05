@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PataPic</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #20232b; color: #eee;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none; }
+  #app { max-width: 560px; margin: 0 auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; height: 100%; }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: 2px; }
+  #info { font-size: 14px; opacity: .8; }
+  #top { display: flex; gap: 10px; align-items: center; }
+  #goalBox { background: #2c303a; border-radius: 8px; padding: 6px; display: flex; flex-direction: column; align-items: center; }
+  #goalBox span { font-size: 11px; opacity: .7; margin-bottom: 4px; }
+  #help { font-size: 12px; opacity: .75; line-height: 1.5; flex: 1; }
+  #board { width: 100%; aspect-ratio: 1 / 1; background: #2c303a; border-radius: 8px; touch-action: none; display: block; }
+  #buttons { display: flex; gap: 8px; }
+  button { flex: 1; padding: 10px 0; font-size: 15px; border: none; border-radius: 8px; background: #3a4050; color: #eee; cursor: pointer; }
+  button:active { background: #4a5266; }
+  button:disabled { opacity: .4; }
+  #clear { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); flex-direction: column; gap: 14px; }
+  #clear.show { display: flex; }
+  #clear h2 { margin: 0; font-size: 40px; letter-spacing: 4px; color: #f6c431; }
+  #clear button { flex: none; padding: 12px 40px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>PataPic</h1>
+    <div id="info"></div>
+  </header>
+  <div id="top">
+    <div id="goalBox"><span>GOAL</span><canvas id="goal" width="120" height="120"></canvas></div>
+    <div id="help">ブロックをつかんで、回したい方へドラッグ。<br>角を軸にくるっと回り、離すとパタン。<br>白い点が回せる角です。</div>
+  </div>
+  <canvas id="board"></canvas>
+  <div id="buttons">
+    <button id="undo">Undo</button>
+    <button id="reset">Reset</button>
+    <button id="shuffle">New</button>
+  </div>
+</div>
+<div id="clear"><h2>CLEAR!</h2><div id="clearInfo"></div><button id="next">Next</button></div>
+
+<script>
+'use strict';
+// ---- 定数 ----
+const COLOR_PAL = { fill: ['#e8483b', '#f6c431', '#3fb56b', '#3d7fe0'], edge: 'rgba(0,0,0,.45)' };
+const BW_PAL = { fill: ['#f2f2f2', '#141414'], edge: 'rgba(140,140,140,.9)' };   // 偶数ステージ用：白黒だけ
+let PAL = COLOR_PAL;
+let GW = 9, GH = 9;                         // 盤のマス数
+// 点 (px,py) のまわりの4マス。時計回り順：左上・右上・右下・左下
+const AROUND = [[-1, -1], [0, -1], [0, 0], [-1, 0]];
+// ブロックの色の並び：[左上, 右上, 右下, 左下]
+
+// ---- 面（答えの絵） ----
+// 奇数ステージはカラー、偶数ステージは白黒。ブロックの数は 9 → 25 と増えていく。
+// pic は色の4分の1マス単位のドット絵（2×2 ドットで1ブロック）。
+//   カラー：R 赤 / Y 黄 / G 緑 / B 青　白黒：W 白 / K 黒　. はブロックなし（2×2 まるごと）
+// shape + pat の面は、記号的な模様を式で作る。
+const LEVELS = [
+  { name: 'Quarters', shape: ['###', '###', '###'], pat: (x, y) => 'RYGB'[(x < 3 ? 0 : 1) + (y < 3 ? 0 : 2)], steps: 3 },
+  { name: 'Smile', bw: true, steps: 4, pic: [
+    'WWWWWW',
+    'WKWWKW',
+    'WKWWKW',
+    'WWWWWW',
+    'KWWWWK',
+    'WKKKKW',
+  ] },
+  { name: 'Fish', steps: 5, pic: [
+    'BBBBBBBB',
+    'BBYYYBBY',
+    'BYYBYYYY',
+    'BYYYYRYY',
+    'BBYYYBBY',
+    'BBBBBBBB',
+  ] },
+  { name: 'House', bw: true, steps: 6, pic: [
+    'WWWKKWWW',
+    'WWKKKKWW',
+    'WKKKKKKW',
+    'KKKKKKKK',
+    'WKWKKWKW',
+    'WKKKKWKW',
+  ] },
+  { name: 'Heart', steps: 7, pic: [
+    'BRRBBRRB',
+    'RYRRRRRR',
+    'RRRRRRRR',
+    'RRRRRRRR',
+    'BRRRRRRB',
+    'BBRRRRBB',
+    'BBBRRBBB',
+    'BBBBBBBB',
+  ] },
+  { name: 'Cat', bw: true, steps: 8, pic: [
+    'KWWWWWWK',
+    'KKWWWWKK',
+    'KKKKKKKK',
+    'KWKKKKWK',
+    'KKKKKKKK',
+    'KKKWWKKK',
+    'WKKKKKKW',
+    'WWKKKKWW',
+  ] },
+  { name: 'Mushroom', steps: 9, pic: [
+    'BBBRRRRBBB',
+    'BBRRYYRRBB',
+    'BRRRYYRRRB',
+    'RYYRRRRYYR',
+    'RYYRRRRYYR',
+    'BBBYYYYBBB',
+    'BBBYYYYBBB',
+    'GGGGGGGGGG',
+  ] },
+  { name: 'Note', bw: true, steps: 10, pic: [
+    'WWWWKKWW',
+    'WWWWKKKW',
+    'WWWWKWKK',
+    'WWWWKWWK',
+    'WWWWKWWW',
+    'WWWWKWWW',
+    'WKKKKWWW',
+    'KKKKKWWW',
+    'KKKKKWWW',
+    'WKKKWWWW',
+  ] },
+  { name: 'Flower', steps: 11, pic: [
+    'BBBRRRRBBB',
+    'BBRRRRRRBB',
+    'BRRRYYRRRB',
+    'BRRYYYYRRB',
+    'BRRRYYRRRB',
+    'BBRRRRRRBB',
+    'BBBBGGBBBB',
+    'BGGBGGBGGB',
+    'BBGGGGGGBB',
+    'GGGGGGGGGG',
+  ] },
+  { name: 'Panda', bw: true, steps: 12, pic: [
+    'KKKWWWWKKK',
+    'KKWWWWWWKK',
+    'WWWWWWWWWW',
+    'WKKWWWWKKW',
+    'WKWKWWKWKW',
+    'WKKWWWWKKW',
+    'WWWWKKWWWW',
+    'WWWWWWWWWW',
+    'WWWKKKKWWW',
+    'WWWWWWWWWW',
+  ] },
+];
+const PIX = { R: 0, Y: 1, G: 2, B: 3, W: 0, K: 1 };
+
+// 面のドット絵（shape + pat の面もドット絵に直す）
+function levelPixels(lv) {
+  if (lv.pic) return lv.pic;
+  const rows = [];
+  lv.shape.forEach((row, y) => {
+    for (let dy = 0; dy < 2; dy++) {
+      let line = '';
+      [...row].forEach((ch, x) => { for (let dx = 0; dx < 2; dx++) line += ch === '#' ? lv.pat(x * 2 + dx, y * 2 + dy) : '.'; });
+      rows.push(line);
+    }
+  });
+  return rows;
+}
+
+// ---- 基本 ----
+const rotColors = (c, k) => { k = ((k % 4) + 4) % 4; const r = []; for (let i = 0; i < 4; i++) r[(i + k) % 4] = c[i]; return r; };
+const key = (x, y) => x + ',' + y;
+const inBoard = (x, y) => x >= 0 && y >= 0 && x < GW && y < GH;
+const clone = s => s.map(b => ({ x: b.x, y: b.y, c: b.c.slice() }));
+
+function picKey(s) {   // 位置をずらしても同じ絵なら同じ値
+  let mx = Infinity, my = Infinity;
+  for (const b of s) { mx = Math.min(mx, b.x); my = Math.min(my, b.y); }
+  return s.map(b => (b.x - mx) + ',' + (b.y - my) + ':' + b.c.join('')).sort().join('|');
+}
+function occOf(s, skip) { const o = new Set(); s.forEach((b, i) => { if (i !== skip) o.add(key(b.x, b.y)); }); return o; }
+
+// ブロック bi を点 (px,py) を軸に dir(+1 時計回り / -1 反時計回り) に回す。
+// ほかのブロックの直前まで回る。動けなければ null
+function moveOf(s, bi, px, py, dir) {
+  const b = s[bi];
+  const i = AROUND.findIndex(([dx, dy]) => b.x === px + dx && b.y === py + dy);
+  if (i < 0) return null;
+  const occ = occOf(s, bi);
+  let touch = false;
+  for (let j = 1; j <= 3; j++) { const [dx, dy] = AROUND[(i + j) % 4]; if (occ.has(key(px + dx, py + dy))) touch = true; }
+  if (!touch) return null;  // 角でほかのブロックに接していない
+  let steps = 0;
+  for (let j = 1; j <= 3; j++) {
+    const [dx, dy] = AROUND[(i + dir * j + 8) % 4];
+    const x = px + dx, y = py + dy;
+    if (!inBoard(x, y) || occ.has(key(x, y))) break;
+    steps = j;
+  }
+  if (steps === 0) return null;
+  const [dx, dy] = AROUND[(i + dir * steps + 8) % 4];
+  return { bi, px, py, dir, steps, x: px + dx, y: py + dy, c: rotColors(b.c, dir * steps) };
+}
+function movesAt(s, bi, px, py) { return [1, -1].map(d => moveOf(s, bi, px, py, d)).filter(Boolean); }
+function corners(b) { return [[b.x, b.y], [b.x + 1, b.y], [b.x + 1, b.y + 1], [b.x, b.y + 1]]; }
+function applyMove(s, m) { const t = clone(s); t[m.bi] = { x: m.x, y: m.y, c: m.c }; return t; }
+
+function connected(s) {
+  const occ = new Map(s.map((b, i) => [key(b.x, b.y), i]));
+  const seen = new Set([0]), st = [0];
+  while (st.length) {
+    const b = s[st.pop()];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const j = occ.get(key(b.x + dx, b.y + dy));
+      if (j !== undefined && !seen.has(j)) { seen.add(j); st.push(j); }
+    }
+  }
+  return seen.size === s.length;
+}
+
+// 1手前になりうる状態をすべて求める（答えから逆にたどって問題を作るため）
+function prevStates(s) {
+  const res = [];
+  s.forEach((b, bi) => {
+    const occ = occOf(s, bi);
+    for (const [px, py] of corners(b)) {
+      const i = AROUND.findIndex(([dx, dy]) => b.x === px + dx && b.y === py + dy);
+      for (let q = 0; q < 4; q++) {
+        if (q === i) continue;
+        const x = px + AROUND[q][0], y = py + AROUND[q][1];
+        if (!inBoard(x, y) || occ.has(key(x, y))) continue;
+        const k = (i - q + 4) % 4;  // Q から P へ時計回りに k 回
+        const t = clone(s); t[bi] = { x, y, c: rotColors(b.c, -k) };
+        for (const d of [1, -1]) {
+          const m = moveOf(t, bi, px, py, d);
+          if (m && m.x === b.x && m.y === b.y) { res.push(t); break; }
+        }
+      }
+    }
+  });
+  return res;
+}
+
+function buildTarget(lv) {
+  const px = levelPixels(lv);
+  const h = px.length / 2, w = px[0].length / 2;
+  const ox = Math.floor((GW - w) / 2), oy = Math.floor((GH - h) / 2);
+  const s = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const q = [px[y * 2][x * 2], px[y * 2][x * 2 + 1], px[y * 2 + 1][x * 2 + 1], px[y * 2 + 1][x * 2]];  // 左上・右上・右下・左下
+    const n = q.filter(ch => ch === '.').length;
+    if (n === 4) continue;
+    if (n > 0) console.error(`${lv.name}: (${x},${y}) のブロックに . が混ざっています`);
+    s.push({ x: ox + x, y: oy + y, c: q.map(ch => PIX[ch] ?? 0) });
+  }
+  return s;
+}
+
+function scramble(target, steps) {
+  const goal = picKey(target);
+  for (let tries = 0; tries < 200; tries++) {
+    let s = clone(target);
+    const seen = new Set([picKey(s)]);
+    let ok = true;
+    for (let n = 0; n < steps; n++) {
+      const cand = prevStates(s).filter(t => connected(t) && !seen.has(picKey(t)));
+      if (!cand.length) { ok = false; break; }
+      s = cand[Math.floor(Math.random() * cand.length)];
+      seen.add(picKey(s));
+    }
+    if (ok && picKey(s) !== goal) return s;
+  }
+  return clone(target);
+}
+
+// ---- ゲームの状態 ----
+let level = 0, target, start, state, history, moves, sel = null, anim = null, cleared = false;
+
+function newPuzzle() {
+  const lv = LEVELS[level % LEVELS.length];
+  PAL = lv.bw ? BW_PAL : COLOR_PAL;
+  const px = levelPixels(lv);
+  GW = GH = Math.max(9, Math.max(px.length, px[0].length) / 2 + 5);   // 絵が大きいほど盤も広く
+  target = buildTarget(lv);
+  start = scramble(target, lv.steps + Math.floor(level / LEVELS.length) * 3);
+  resetPuzzle();
+  resize();
+}
+function resetPuzzle() {
+  state = clone(start); history = []; moves = 0; sel = null; anim = null; drag = null; hover = -1; cleared = false;
+  document.getElementById('clear').classList.remove('show');
+  updateInfo(); drawGoal(); draw();
+}
+function updateInfo() {
+  document.getElementById('info').textContent = `Stage ${level + 1}   Moves ${moves}`;
+  document.getElementById('undo').disabled = history.length === 0;
+}
+
+// ---- 描画 ----
+const cv = document.getElementById('board'), ctx = cv.getContext('2d');
+const gcv = document.getElementById('goal'), gctx = gcv.getContext('2d');
+let cs = 40, ox = 0, oy = 0;
+
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  cs = Math.floor(Math.min(cv.width / GW, cv.height / GH));
+  ox = Math.floor((cv.width - cs * GW) / 2); oy = Math.floor((cv.height - cs * GH) / 2);
+  const g = 120 * dpr; gcv.width = g; gcv.height = g; gcv.style.width = gcv.style.height = '120px';
+  drawGoal(); draw();
+}
+
+function drawBlock(c, x, y, size, colors, alpha = 1) {
+  // 継ぎ目が出ないよう、少し重ねて塗る
+  const h = Math.round(size / 2), r = size - h, o = 0.5;
+  c.globalAlpha = alpha;
+  c.fillStyle = PAL.fill[colors[0]]; c.fillRect(x, y, h + o, h + o);
+  c.fillStyle = PAL.fill[colors[1]]; c.fillRect(x + h, y, r, h + o);
+  c.fillStyle = PAL.fill[colors[2]]; c.fillRect(x + h, y + h, r, r);
+  c.fillStyle = PAL.fill[colors[3]]; c.fillRect(x, y + h, h + o, r);
+  const lw = Math.max(1, Math.round(size / 24));
+  c.strokeStyle = PAL.edge; c.lineWidth = lw;
+  c.strokeRect(x + lw / 2, y + lw / 2, size - lw, size - lw);
+  c.globalAlpha = 1;
+}
+
+function drawGoal() {
+  if (!target) return;
+  const W = gcv.width;
+  gctx.clearRect(0, 0, W, W);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const b of target) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + 1); y1 = Math.max(y1, b.y + 1); }
+  const s = Math.floor(W / Math.max(x1 - x0, y1 - y0));
+  const gx = (W - s * (x1 - x0)) / 2, gy = (W - s * (y1 - y0)) / 2;
+  for (const b of target) drawBlock(gctx, gx + (b.x - x0) * s, gy + (b.y - y0) * s, s, b.c);
+}
+
+function draw() {
+  if (!state) return;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  // マス目
+  ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+  for (let i = 0; i <= GW; i++) { ctx.beginPath(); ctx.moveTo(ox + i * cs + .5, oy); ctx.lineTo(ox + i * cs + .5, oy + GH * cs); ctx.stroke(); }
+  for (let i = 0; i <= GH; i++) { ctx.beginPath(); ctx.moveTo(ox, oy + i * cs + .5); ctx.lineTo(ox + GW * cs, oy + i * cs + .5); ctx.stroke(); }
+
+  // ブロック（動いているものは最後に上へ描く）
+  const moving = anim ? anim.bi : (drag ? drag.bi : -1);
+  state.forEach((b, i) => {
+    if (i === moving) return;
+    drawBlock(ctx, ox + b.x * cs, oy + b.y * cs, cs, b.c);
+  });
+
+  if (!anim) {
+    // 回せる角の点
+    const pts = new Set();
+    state.forEach((b, bi) => { for (const [px, py] of corners(b)) if (movesAt(state, bi, px, py).length) pts.add(key(px, py)); });
+    for (const p of pts) {
+      const [px, py] = p.split(',').map(Number);
+      ctx.beginPath(); ctx.arc(ox + px * cs, oy + py * cs, Math.max(2.5, cs * .07), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    // マウスを載せたブロック
+    if (hover >= 0 && !drag) {
+      const b = state[hover];
+      ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
+      ctx.strokeRect(ox + b.x * cs + 1, oy + b.y * cs + 1, cs - 2, cs - 2);
+    }
+  }
+
+  // ドラッグ中の行き先の影と軸
+  if (drag && drag.choice) {
+    const m = drag.choice;
+    drawBlock(ctx, ox + m.x * cs, oy + m.y * cs, cs, m.c, .35);
+    ctx.setLineDash([5, 4]); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    ctx.strokeRect(ox + m.x * cs + 2, oy + m.y * cs + 2, cs - 4, cs - 4);
+    ctx.setLineDash([]);
+  }
+
+  // 動いているブロック
+  let rot = null;
+  if (anim) {
+    const t = Math.min(1, (performance.now() - anim.t0) / anim.dur);
+    const e = 1 - Math.pow(1 - t, 3);
+    rot = { px: anim.px, py: anim.py, a: anim.a0 + (anim.a1 - anim.a0) * e };
+  } else if (drag) {
+    rot = drag.choice ? { px: drag.choice.px, py: drag.choice.py, a: drag.angle } : { px: 0, py: 0, a: 0 };
+  }
+  if (rot) {
+    const b = state[moving];
+    ctx.save(); ctx.translate(ox + rot.px * cs, oy + rot.py * cs); ctx.rotate(rot.a);
+    const x = (b.x - rot.px) * cs, y = (b.y - rot.py) * cs;
+    drawBlock(ctx, x, y, cs, b.c);
+    if (drag) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, y + 1.5, cs - 3, cs - 3); }
+    ctx.restore();
+    if (drag && drag.choice) {
+      ctx.beginPath(); ctx.arc(ox + rot.px * cs, oy + rot.py * cs, cs * .13, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 2; ctx.stroke();
+    }
+  }
+}
+
+// ---- 効果音 ----
+let actx = null;
+function initAudio() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function playPata(strong) {
+  if (!actx) return;
+  const t = actx.currentTime;
+  // 「パタ」：短いノイズ＋低い音
+  const len = Math.floor(actx.sampleRate * 0.06), buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const n = actx.createBufferSource(); n.buffer = buf;
+  const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = strong ? 1400 : 2200; f.Q.value = 1.2;
+  const g = actx.createGain(); g.gain.value = strong ? 0.5 : 0.2;
+  n.connect(f).connect(g).connect(actx.destination); n.start(t);
+  if (strong) {
+    const o = actx.createOscillator(), og = actx.createGain();
+    o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.08);
+    og.gain.setValueAtTime(0.35, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    o.connect(og).connect(actx.destination); o.start(t); o.stop(t + 0.12);
+  }
+}
+
+// ---- 操作 ----
+const QUARTER = Math.PI / 2;
+
+// a0 から a1 へ回す。m があれば回し終わったら確定、なければ元に戻るだけ
+function animate(bi, px, py, a0, a1, m) {
+  anim = { bi, px, py, a0, a1, m, t0: performance.now(), dur: Math.max(80, 260 * Math.abs(a1 - a0) / QUARTER * 0.6 + 60) };
+  const loop = () => {
+    draw();
+    if (performance.now() - anim.t0 < anim.dur) { requestAnimationFrame(loop); return; }
+    anim = null;
+    if (!m) { draw(); return; }
+    history.push(state); state = applyMove(state, m); moves++;
+    playPata(true);
+    updateInfo(); draw();
+    if (picKey(state) === picKey(target)) {
+      cleared = true;
+      setTimeout(() => {
+        document.getElementById('clearInfo').textContent = `${moves} moves`;
+        document.getElementById('clear').classList.add('show');
+      }, 300);
+    }
+  };
+  requestAnimationFrame(loop);
+}
+
+function pointerCell(e) {
+  const r = cv.getBoundingClientRect(), dpr = cv.width / r.width;
+  return { fx: ((e.clientX - r.left) * dpr - ox) / cs, fy: ((e.clientY - r.top) * dpr - oy) / cs };
+}
+
+// 指の位置が、軸のまわりをどれだけ回った所か（その手の向きを正とする）
+function progress(m, b, fx, fy) {
+  const a0 = Math.atan2(b.y + .5 - m.py, b.x + .5 - m.px);
+  const a = Math.atan2(fy - m.py, fx - m.px);
+  let s = (a - a0) * m.dir;
+  while (s < -QUARTER) s += Math.PI * 2;
+  while (s >= Math.PI * 1.5) s -= Math.PI * 2;
+  return s;
+}
+
+function updateDrag(fx, fy) {
+  const b = state[drag.bi];
+  if (Math.hypot(fx - (b.x + .5), fy - (b.y + .5)) < 0.3) { drag.choice = null; drag.angle = 0; return; }
+  let best = null, bestScore = Infinity, bestP = 0;
+  for (const m of drag.moves) {
+    const total = m.steps * QUARTER, p = progress(m, b, fx, fy);
+    let score = Math.hypot(fx - (m.x + .5), fy - (m.y + .5));
+    if (p < -0.3 || p > total + 0.3) score += 1.5;   // 回る向きと逆
+    if (score < bestScore) { bestScore = score; best = m; bestP = p; }
+  }
+  const prev = drag.choice;
+  drag.choice = best;
+  drag.angle = best ? best.dir * Math.max(0, Math.min(best.steps * QUARTER, bestP)) : 0;
+  if (best && best !== prev) playPata(false);
+}
+
+function allMoves(bi) {
+  const res = [];
+  for (const [px, py] of corners(state[bi])) res.push(...movesAt(state, bi, px, py));
+  return res;
+}
+
+let drag = null, hover = -1;
+
+cv.addEventListener('pointerdown', e => {
+  initAudio();
+  if (anim || cleared || drag) return;
+  const { fx, fy } = pointerCell(e);
+  const bi = state.findIndex(b => b.x === Math.floor(fx) && b.y === Math.floor(fy));
+  if (bi < 0) return;
+  const ms = allMoves(bi);
+  if (!ms.length) return;
+  drag = { bi, moves: ms, choice: null, angle: 0, id: e.pointerId };
+  cv.setPointerCapture(e.pointerId);
+  draw();
+});
+
+cv.addEventListener('pointermove', e => {
+  const { fx, fy } = pointerCell(e);
+  if (drag) {
+    if (e.pointerId !== drag.id) return;
+    updateDrag(fx, fy); draw(); return;
+  }
+  if (anim || e.pointerType !== 'mouse') return;
+  const bi = state.findIndex(b => b.x === Math.floor(fx) && b.y === Math.floor(fy));
+  const h = bi >= 0 && allMoves(bi).length ? bi : -1;
+  cv.style.cursor = h >= 0 ? 'grab' : 'default';
+  if (h !== hover) { hover = h; draw(); }
+});
+
+function endDrag(e, cancel) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { bi, choice, angle } = drag;
+  drag = null;
+  if (!choice) { draw(); return; }
+  const total = choice.dir * choice.steps * QUARTER;
+  // 少しでも（約20°）回していれば最後まで回す。足りなければ戻す
+  if (!cancel && Math.abs(angle) >= Math.PI / 9) animate(bi, choice.px, choice.py, angle, total, choice);
+  else animate(bi, choice.px, choice.py, angle, 0, null);
+}
+cv.addEventListener('pointerup', e => endDrag(e, false));
+cv.addEventListener('pointercancel', e => endDrag(e, true));
+cv.addEventListener('pointerleave', () => { if (hover >= 0 && !drag) { hover = -1; draw(); } });
+
+document.getElementById('undo').onclick = () => {
+  if (anim || drag || !history.length) return;
+  state = history.pop(); moves--; sel = null; updateInfo(); draw();
+};
+document.getElementById('reset').onclick = () => { if (!anim) resetPuzzle(); };
+document.getElementById('shuffle').onclick = () => { if (!anim) newPuzzle(); };
+document.getElementById('next').onclick = () => { level++; newPuzzle(); };
+window.addEventListener('resize', resize);
+
+newPuzzle();
+resize();
+</script>
+</body>
+</html>
