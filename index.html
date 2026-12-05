@@ -24,8 +24,8 @@
   @font-face { font-family: 'Yodaka'; src: url('yodaka.woff') format('woff'), url('yodaka.ttf') format('truetype'); font-display: block; size-adjust: 89.2857%; }
   .pix { font-family: 'Yodaka', system-ui, sans-serif; -webkit-font-smoothing: none; font-smooth: never; letter-spacing: 0; }
   /* 「あ行」はドット絵で描く（あ = パズルの字、行 = GYO）。1ドット = 2px */
-  .dotLabel { display: inline-flex; gap: 2px; vertical-align: -3px; }
-  .dotLabel canvas { width: 16px; height: 16px; image-rendering: pixelated; }
+  .dotLabel { display: inline-flex; align-items: flex-end; gap: var(--dot, 2px); vertical-align: -3px; }
+  .dotLabel canvas { image-rendering: pixelated; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #f3f4f6; color: #0a0a0b;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none; }
@@ -38,8 +38,8 @@
   #side { flex: none; width: 144px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
   #side button { flex: none; padding: 12px 0; font-size: 24px; }
   #moves, #side #info { font-size: 24px; text-align: center; white-space: nowrap; }
-  #side #info .dotLabel { gap: 3px; vertical-align: -5px; }
-  #side #info .dotLabel canvas { width: 24px; height: 24px; }
+  #side #info { --dot: 3px; }
+  #side #info .dotLabel { vertical-align: -4px; }
   /* 説明文が入る幅がないとき（スマホの縦）は出さない。同じことは Menu の Manual にある */
   @media (max-width: 480px) { #help { display: none; } }
   h1 { margin: 0; font-size: 32px; font-weight: normal; }
@@ -62,13 +62,12 @@
   #select.show { display: flex; }
   #select h1 { font-size: 48px; margin: 8px 0; }
   #selTitle { font-size: 18px; min-height: 24px; }
-  #rowGrid { display: grid; gap: 10px; width: min(100%, 480px, 100dvh - 190px); min-width: 200px; aspect-ratio: 1 / 1; padding: 12px; align-content: center;
-    grid-template-columns: repeat(3, 1fr); background: #e1e3e7; border-radius: 8px; }   /* 盤と同じ色の角丸の正方形で囲む */
-  .pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0 8px; background: transparent; }
+  /* 46 字を五十音表の形（あいうえお が縦）に 10 列 × 5 段。盤と同じ色の角丸で囲む */
+  #rowGrid { flex: none; display: grid; gap: 4px; padding: 12px; grid-template-columns: repeat(10, auto); justify-content: center;
+    background: #e1e3e7; border-radius: 8px; }
+  .pick { flex: none; display: flex; align-items: center; justify-content: center; padding: 2px; background: transparent; }
   .pick:active { background: transparent; opacity: .7; }
-  .pick canvas { width: var(--glyph, 64px); height: var(--glyph, 64px); image-rendering: pixelated; border: 3px solid transparent; }
-  .pick.done canvas { border-color: #d9a400; }
-  .pick .prog { font-size: 16px; min-height: 16px; }
+  .pick canvas { width: var(--glyph, 36px); height: var(--glyph, 36px); image-rendering: pixelated; display: block; }
   /* 確認ダイアログ */
   #confirm { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.45); z-index: 10; }
   #confirm.show { display: flex; }
@@ -95,7 +94,6 @@
   @media (max-height: 500px) {
     #select { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
     #select h1 { margin: 0; }
-    #rowGrid { box-sizing: border-box; width: min(100%, 480px, 100dvh - 150px); min-width: 160px; }
   }
   #appsBtn:active { background: none; }
   #appsBtn:focus-visible { outline: 2px solid #0a0a0b; outline-offset: 2px; }
@@ -178,7 +176,7 @@
       <li>はじく向きが斜め左か斜め右かで、回る向きが変わります（下にはじくとき、斜め左なら時計回り、斜め右なら反時計回り）。</li>
       <li>回る先にブロックがあるときや、ブロックが離ればなれ（島が2つ以上）になるときは回りません。</li>
       <li>GOAL と同じ絵になればクリア。場所はずれていてもかまいません。同じ模様のブロックは入れ替わってもかまいません。</li>
-      <li>行を選ぶと、その行の5字を順にクリアします。途中でやめると、最初の字からやり直しです。</li>
+      <li>字を選ぶと、その字の問題が始まります。クリアした字は虹色になります。</li>
       <li>Undo で1手戻し、Reset で最初の形に戻ります。</li>
     </ul>
     <button id="manualClose" class="pix">Close</button>
@@ -208,59 +206,63 @@ const AROUND = [[-1, -1], [0, -1], [0, 0], [-1, 0]];
 // ブロックの色の並び：[左上, 右上, 右下, 左下]
 
 // ---- 面（答えの絵）：ひらがな 45 字 ----
-// 8×8 ドット（2×2 ドットで1ブロック、4×4 = 16 ブロック）。行は あ〜ら の 9 行、や行は やゆよわを。ん は今は入れない
-const KANA = {   // hiragana_8x8_v2.png から取り込み。N = 文字（紺）、W = 白
-  'あ': ['WWWNWWWW', 'WNNNNNNW', 'WWWNWNWW', 'WWNNNNNW', 'WNWNWNWN', 'NWWNNWWN', 'NWNNWWWN', 'WNWNWWNW'],
-  'い': ['WWWWWWWW', 'NWWWWWNW', 'NWWWWWWN', 'NWWWWWWN', 'NWWWWWWN', 'NWWWWWWN', 'WNWNWWWW', 'WWNWWWWW'],
-  'う': ['WWNNNWWW', 'WWWWWNWW', 'WWWWWWWW', 'WNNNNNWW', 'WWWWWWNW', 'WWWWWWNW', 'WWWWWNWW', 'WWNNNWWW'],
-  'え': ['WWNNNNWW', 'WWWWWWWW', 'NNNNNNWW', 'WWWWNWWW', 'WWWNWWWW', 'WWNNNWWW', 'WNWWNWWW', 'NWWWWNNN'],
-  'お': ['WWNWWWNW', 'NNNNNWWN', 'WWNWWWWN', 'WWNNNNWW', 'WNNWWWNW', 'NWNWWWWN', 'NWNWWWWN', 'WNNWWNNW'],
-  'か': ['WWNWWWWW', 'WWNWWWNW', 'NNNNNWWN', 'WWNWWNWN', 'WWNWWNWW', 'WNWWWNWW', 'WNWWWNWW', 'NWWNNWWW'],
-  'き': ['WWWWNWWW', 'WNNNNNNW', 'WWWWNWWW', 'WNNNNNNN', 'WWWWWNWW', 'WNWWWWNW', 'WNWWWWWW', 'WWNNNNWW'],
-  'く': ['WWWWWNWW', 'WWWWNWWW', 'WWWNWWWW', 'WWNWWWWW', 'WWNWWWWW', 'WWWNWWWW', 'WWWWNWWW', 'WWWWWNWW'],
-  'け': ['WWWWWNWW', 'NWWWWNWW', 'NWNNNNNN', 'NWWWWNWW', 'NWWWWNWW', 'NNWWWNWW', 'NWWWWNWW', 'WWWWNWWW'],
-  'こ': ['WNNNNNNW', 'WWWWWWWW', 'WWWWWWWW', 'WWWWWWWW', 'WWWWWWWW', 'NWWWWWWW', 'NWWWWWWW', 'WNNNNNNN'],
-  'さ': ['WWWWNWWW', 'WWWWNWWW', 'NNNNNNNN', 'WWWWNWWW', 'WWWWWNWW', 'WNWWWWNW', 'WNWWWWWW', 'WWNNNNWW'],
-  'し': ['WNWWWWWW', 'WNWWWWWW', 'WNWWWWWW', 'WNWWWWWW', 'WNWWWWWW', 'WNWWWWWN', 'WWNWWWNW', 'WWWNNNWW'],
-  'す': ['WWWWWNWW', 'NNNNNNNN', 'WWWWWNWW', 'WWWNNNWW', 'WWNWWNWW', 'WWWNNNWW', 'WWWWWNWW', 'WWWNNWWW'],
-  'せ': ['WWNWWWNW', 'WWNWWWNW', 'NNNNNNNN', 'WWNWWWNW', 'WWNWWWNW', 'WWNWWWWW', 'WWNWWWWW', 'WWWNNNNN'],
-  'そ': ['WNNNNNNW', 'WWWWNNWW', 'WWNNWWWW', 'WNNNNNNW', 'WWWNNWWW', 'WWNWWWWW', 'WWNWWWWW', 'WWWNNNNW'],
-  'た': ['WWNWWWWW', 'NNNNNWWW', 'WWNWWWWW', 'WNWWNNNN', 'WNWWWWWW', 'WNWWWNWW', 'WNWWNWWW', 'NWWWWNNN'],
-  'ち': ['WWWNWWWW', 'WNNNNNNW', 'WWWNWWWW', 'WWNWWWWW', 'WWNNNNNW', 'WNWWWWWN', 'WWWWWWWN', 'WWNNNNNW'],
-  'つ': ['WWWWWWWW', 'NNNNNNWW', 'WWWWWWNW', 'WWWWWWWN', 'WWWWWWWN', 'WWWWWWWN', 'WWWWWWNW', 'WWWNNNWW'],
-  'て': ['NNNNNNNN', 'WWWWWWNW', 'WWWWWNWW', 'WWWWNWWW', 'WWWWNWWW', 'WWWWNWWW', 'WWWWWNWW', 'WWWWWWNN'],
-  'と': ['WNWWWWWW', 'WNWWWWWW', 'WWNWNNNW', 'WWNNWWWW', 'WNWWWWWW', 'NWWWWWWW', 'NWWWWWWW', 'WNNNNNNN'],
-  'な': ['WWNWWNWW', 'NNNNWWNW', 'WWNWWWWN', 'WNWWWWWN', 'WNWWWNWW', 'NWWNNNNW', 'WWNWWNWN', 'WWWNNWWW'],
-  'に': ['NWWWWWWW', 'NWWNNNNN', 'NWWWWWWW', 'NWWWWWWW', 'NWWWWWWW', 'NWWWWWWW', 'NWWNWWWW', 'NWWWNNNN'],
-  'ぬ': ['WWWWNWWW', 'WNWWNWWW', 'WNWNNNNW', 'WNNWNWWN', 'NWNNWWNN', 'NWNWWNWN', 'NWNWWNWN', 'WNWNWWNN'],
-  'ね': ['WWNWWWWW', 'WWNWNNWW', 'NNNNWWNW', 'WWNWWWNW', 'WWNWWWNW', 'WNNWNNNN', 'NWNWNWNW', 'WWNWNNNW'],
-  'の': ['WWNNNNWW', 'WNWNWWNW', 'NWWNWWWN', 'NWWNWWWN', 'NWWNWWWN', 'NWWNWWWN', 'NWWNWWWN', 'WNNWWWNW'],
-  'は': ['NWWWWWNW', 'NWNNNNNN', 'NWWWWWNW', 'NWWWWWNW', 'NWWNNNNN', 'NWNWWWNW', 'NWNWWWNW', 'NWWNNNWW'],
-  'ひ': ['WWWWWWWW', 'NNNWWNWW', 'WWNWWWNN', 'WNWWWWNW', 'WNWWWWNW', 'WNWWWWNW', 'WNWWWWNW', 'WWNNNNWW'],
-  'ふ': ['WWNNWWWW', 'WWWWNWWW', 'WWNWWWWW', 'WWWNWWNW', 'NWWNWWWN', 'NWWWNWWN', 'NWWWNWWN', 'WWNNWWWW'],
-  'へ': ['WWWWWWWW', 'WWNWWWWW', 'WNWNWWWW', 'NWWWNWWW', 'WWWWWNWW', 'WWWWWWNW', 'WWWWWWWN', 'WWWWWWWW'],
-  'ほ': ['NWNNNNNN', 'NWWWWNWW', 'NWNNNNNN', 'NWWWWNWW', 'NWWNNNNN', 'NWNWWNWW', 'NWNWWNWW', 'NWWNNNWW'],
-  'ま': ['WWWWNWWW', 'WNNNNNNW', 'WWWWNWWW', 'WNNNNNNW', 'WWWWNWWW', 'WNNNNNNW', 'NWWWNWWN', 'WNNNWWWW'],
-  'み': ['NNNNWWWW', 'WWWNWWNW', 'WWWNWWNW', 'WWWNWWNW', 'WNNNNNNN', 'NWWNWWNW', 'NWWNWWNW', 'WNNWWNWW'],
-  'む': ['WWNWWWNW', 'WWNWWWWN', 'NNNNNWWN', 'WWNWWWWW', 'WNNWWWWW', 'NWNWWWWW', 'WNNWWWWN', 'WWWNNNNW'],
-  'め': ['WWWWNWWW', 'WNWWNWWW', 'WNWNNNNW', 'WNNWNWWN', 'NWNWNWWN', 'NWNNWWWN', 'NWNWWWWN', 'WNWNWWNW'],
-  'も': ['WWWNWWWW', 'WNNNNNNW', 'WWWNWWWW', 'WNNNNNNW', 'WWWNWWWW', 'WWWNWWWN', 'WWWNWWWN', 'WWWWNNNW'],
-  'や': ['WWNWWNWW', 'WWNWWNWW', 'NNNNNNNW', 'WWNWWWWN', 'WWNWWWWN', 'WWNWWNNW', 'WWNWWWWW', 'WWNWWWWW'],
-  'ゆ': ['WWWWNWWW', 'NWWNNNNW', 'NWNWNWWN', 'NNWWNWWN', 'NWWWNWWN', 'NWWNNNNW', 'WWWWNWWW', 'WWWNWWWW'],
-  'よ': ['WWWWNWWW', 'WWWWNNNN', 'WWWWNWWW', 'WWWWNWWW', 'WNNNNNWW', 'NWWWNWNN', 'NWWWNWWW', 'WNNNWWWW'],
-  'ら': ['WWNNWWWW', 'WWWWNNWW', 'WNWWWWWW', 'WNWWWWWW', 'WNNNNNWW', 'WWWWWWNW', 'WWWWWWNW', 'WWNNNNWW'],
-  'り': ['WWWWWNWW', 'WNWWWWNW', 'WNWWWWNW', 'WNWWWWNW', 'WNNWWWNW', 'WNWWWWNW', 'WWWWWNWW', 'WWWNNWWW'],
-  'る': ['WNNNNNWW', 'WWWWNWWW', 'WWWNWWWW', 'WWNNNNWW', 'WNWWWWNW', 'NWNNNWWN', 'WWNWNWNW', 'WWNNNNWW'],
-  'れ': ['WWNWWWWW', 'WWNWNNWW', 'NNNNWNWW', 'WWNWWNWW', 'WNNWWNWW', 'NWNWWNWW', 'WWNWWNWW', 'WWNWWWNN'],
-  'ろ': ['WNNNNNWW', 'WWWWNWWW', 'WWWNWWWW', 'WWNNNNWW', 'WNWWWWNW', 'NWWWWWWN', 'WWWWWWNW', 'WWWNNNWW'],
-  'わ': ['WWNWWWWW', 'WWNWNNWW', 'WWNNWWNW', 'NNNWWWWN', 'WWNWWWWN', 'WNNWWWWN', 'NWNWWWNW', 'WWNWWNWW'],
-  'を': ['WWWNWWWW', 'WNNNNNNW', 'WWWNWWWW', 'WWNNNWWW', 'WNWWNNNN', 'WWWNWNWW', 'WWNWWWWW', 'WWWNNNNN'],
+// 6×6 ドット（2×2 ドットで1ブロック、3×3 = 9 ブロック）。難しさの順は あ〜ら の 9 行（や行は やゆよわを）、ん は を と同じくらい
+// （8×8・4×4 ブロックの字は 2026-12-05 にいったんやめた）
+const KANA = {   // _work/art/hiragana_6x6_v2.png から取り込み。N = 文字、W = 白
+  'あ': ['WWNWWW', 'NNNNNN', 'WWNWNW', 'WNNNNW', 'NWNNWN', 'WNNWWN'],
+  'い': ['WWWWWW', 'NWWWNW', 'NWWWWN', 'NWWWWN', 'NWWWWN', 'WNWWWW'],
+  'う': ['WNNNNW', 'WWWWWW', 'WNNNWW', 'WWWWNW', 'WWWWNW', 'WWNNWW'],
+  'え': ['WNNNWW', 'WWWWWW', 'NNNNNW', 'WWNNWW', 'WNWWNW', 'NWWWNN'],
+  'お': ['WWNWWN', 'NNNNWN', 'WWNWWW', 'WNNNNW', 'NWNWWN', 'WNNWNW'],
+  'か': ['WNWWNW', 'WNWWWN', 'NNNNWW', 'WNWWNW', 'WNWWNW', 'WNWWNW'],
+  'き': ['WNNNNN', 'WWWNWW', 'WNNNNN', 'WWWWNW', 'WNWWWW', 'WWNNWW'],
+  'く': ['WWWNWW', 'WWNWWW', 'WNWWWW', 'WNWWWW', 'WWNWWW', 'WWWNWW'],
+  'け': ['WWWWNW', 'NWNNNN', 'NWWWNW', 'NWWWNW', 'NWWWNW', 'WWNNWW'],
+  'こ': ['WNNNNW', 'WWWWNW', 'WWWWWW', 'WWWWWW', 'NWWWWW', 'WNNNNW'],
+  'さ': ['WWWNWW', 'NNNNNN', 'WWWNWW', 'NWNNWW', 'NWWWWW', 'WNNNNW'],
+  'し': ['WNWWWW', 'WNWWWW', 'WNWWWW', 'WNWWWW', 'WNWWWN', 'WWNNNW'],
+  'す': ['WWWNWW', 'NNNNNN', 'WNNNWW', 'WNWNWW', 'WNNNWW', 'WWWNWW'],
+  'せ': ['WNWWNW', 'NNNNNN', 'WNWWNW', 'WNWNNW', 'WNWWWW', 'WWNNNW'],
+  'そ': ['WNNNWW', 'WWNWWW', 'WNNNNW', 'NWWNWW', 'WWNWWW', 'WWWNNW'],
+  'た': ['WNWWWW', 'NNNNWW', 'WNWWWW', 'WNWNNN', 'WNWWWW', 'WNWNNN'],
+  'ち': ['WWNWWW', 'WNNNNW', 'WWNWWW', 'WWNNNW', 'WWWWWN', 'WWNNNW'],
+  'つ': ['WWWWWW', 'NNNNWW', 'WWWWNW', 'WWWWWN', 'WWWWNW', 'WWNNWW'],
+  'て': ['NNNNNW', 'WWWNWW', 'WWNWWW', 'WNWWWW', 'WNWWWW', 'WWNNNW'],
+  'と': ['WWNWWW', 'WWNWNN', 'WWNNWW', 'WNWWWW', 'WNWWWW', 'WWNNNN'],
+  'な': ['WNWWWN', 'NNNNWW', 'WNWWNW', 'NWNNNN', 'NWNWNW', 'WWNNNW'],
+  'に': ['NWWWWW', 'NWNNNN', 'NWWWWN', 'NWWWWW', 'NWNWWW', 'NWWNNN'],
+  'ぬ': ['WNWNWW', 'WNNNNW', 'NNWNWN', 'NWNWWN', 'NNWNNN', 'WWWNNN'],
+  'ね': ['WNWWWW', 'NNWNWW', 'WNNWNW', 'NNWWNW', 'WNWNNN', 'WNWNNW'],
+  'の': ['WWWWWW', 'WNNNNW', 'NWNWWN', 'NWNWWN', 'NWNWWN', 'WNNWWN'],
+  'は': ['WWWWNW', 'NWNNNN', 'NWWWNW', 'NWNNNN', 'NWNWNW', 'NWNNNW'],
+  'ひ': ['WWWWWW', 'NNWWNN', 'WNWWNW', 'WNWWNW', 'WNWWNW', 'WWNNWW'],
+  'ふ': ['WNNNWW', 'WWWWNW', 'WWNWWW', 'NWWNWN', 'NWWNWN', 'WWNNWW'],
+  'へ': ['WWWWWW', 'WWNWWW', 'WNWNWW', 'NWWWNW', 'WWWWWN', 'WWWWWW'],
+  'ほ': ['NWNNNN', 'NWWWNW', 'NWNNNN', 'NWWWNW', 'NWNNNN', 'NWNNNW'],
+  'ま': ['WNNNNN', 'WWWNWW', 'WNNNNN', 'WWWNWW', 'WNNNNW', 'WNNNWN'],
+  'み': ['WWWWWW', 'NNNWNW', 'WWNWNW', 'WNNNNN', 'NWNWNW', 'WNWWNW'],
+  'む': ['WNWWNW', 'NNNWWN', 'WNWWWW', 'NNWWWN', 'NNWWWN', 'WWNNNW'],
+  'め': ['WNWNWW', 'WNNNNW', 'NNWNWN', 'NWNWWN', 'NNWWWN', 'WWWWNW'],
+  'も': ['WWNWWW', 'WNNNWW', 'WWNWWW', 'WNNNWW', 'WWNWWN', 'WWWNNW'],
+  'や': ['WNWNWW', 'NNNNNW', 'WNWNWN', 'WNWWWN', 'WNWWNW', 'WNWWWW'],
+  'ゆ': ['WWWNWW', 'NWNNNW', 'NNWNWN', 'NWWNWN', 'WWNNNW', 'WWWNWW'],
+  'よ': ['WWWNWW', 'WWWNNN', 'WWWNWW', 'WNNNNN', 'NWWNWW', 'WNNNWW'],
+  'ら': ['WNNNWW', 'WWWWWW', 'WNWWWW', 'WNNNWW', 'WWWWNW', 'WNNNWW'],
+  'り': ['NWWWNW', 'NWWWNW', 'NNWWNW', 'NWWWNW', 'WWWNWW', 'WNNWWW'],
+  'る': ['WNNNNW', 'WWNNWW', 'WNNNNW', 'NWWWWN', 'WWNNWN', 'WWNNNW'],
+  'れ': ['WNWWWW', 'NNWNNW', 'WNNWNW', 'NNWWNW', 'WNWWNW', 'WNWWNN'],
+  'ろ': ['WNNNNW', 'WWNNWW', 'WNNNNW', 'NWWWWN', 'WWWWWN', 'WWNNNW'],
+  'わ': ['WNWWWW', 'WNWNNW', 'NNNWWN', 'WNWWWN', 'NNWWWN', 'WNWWNW'],
+  'を': ['WNNNNW', 'WWNWWW', 'WNNNWW', 'NWWNNN', 'WWNWWW', 'WWWNNN'],
+  'ん': ['NWWWWW', 'NWWWWW', 'NWWWWW', 'NNNWWW', 'NWNWWN', 'NWWNNW'],
 };
-// 「行」の 8×8 ドット絵（N = 文字）
-const GYO = ['WWNWNNNN', 'NNWWWWWW', 'WWWWNNNN', 'WWNWWWNW', 'NNWWWWNW', 'WNWWWWNW', 'WNWWWWNW', 'WNWWWNNW'];
-// 8×8 のドット絵を、文字の部分だけ画面の文字色で塗った小さな canvas にする（白は透明）
+// 「行」の 7×7 ドット絵（N = 文字。6×6 では描けないので 7×7）。1 字ずつ遊ぶようにしたので、今は使っていない
+const GYO = ['WWNWNNN', 'NNWWWWW', 'WWNWNNN', 'NNWWWNW', 'WNWWWNW', 'WNWWWNW', 'WNWWNNW'];
+// ドット絵を、文字の部分だけ画面の文字色で塗った小さな canvas にする（白は透明）。
+// 見た目の大きさは 1ドット = --dot（CSS）
 function dotCanvas(rows) {
-  const c = document.createElement('canvas'); c.width = 8; c.height = 8;
+  const c = document.createElement('canvas'); c.width = rows[0].length; c.height = rows.length;
+  c.style.width = `calc(var(--dot, 2px) * ${c.width})`; c.style.height = `calc(var(--dot, 2px) * ${c.height})`;
   const g = c.getContext('2d'); g.fillStyle = '#0a0a0b';
   rows.forEach((row, y) => [...row].forEach((v, x) => { if (v === 'N') g.fillRect(x, y, 1, 1); }));
   return c;
@@ -270,7 +272,8 @@ const KANA_ROWS = [{ name: 'あ', chars: 'あいうえお' }, { name: 'か', cha
 // ステージ：行 row（あ=0 … ら=8）と段 col（0〜4）。d が大きいほど難しい（あ行から離れるほど、下の段ほど）
 const LEVELS = [];
 KANA_ROWS.forEach((row, r) => [...row.chars].forEach((ch, c) => LEVELS.push({ name: ch, row: r, col: c, d: r * 5 + c, pic: KANA[ch] })));
-const MAX_D = LEVELS.length - 1;
+LEVELS.push({ name: 'ん', row: 7, col: 5, d: 39, pic: KANA['ん'] });   // ん は を と同じ難しさ
+const MAX_D = KANA_ROWS.length * 5 - 1;
 const PIX = { R: 0, Y: 1, G: 2, B: 3, W: 0, K: 1, N: 1 };
 
 // 面のドット絵（shape + pat の面もドット絵に直す）
@@ -408,21 +411,51 @@ function scramble(target, steps) {
 let level = 0, target, start, state, history, moves, sel = null, anim = null, cleared = false;
 
 // ---- 難しさ ----
-// 必要な手数の下限：答えの絵をどこに置いても合っていないマスの数（1手で直せるのは1マスまで）
+// 必要な手数の下限。1手で動くのは1枚だけで、隣のマスへ1つ・向きは 90° だけ変わるので、
+// ブロックごとに「行き先までの距離」と「向きのずれ」の大きい方（偶奇もそろえる）が要る。
+// どのブロックをどのマスに入れるか（同じ模様は入れ替わってよい）は、合計がいちばん小さくなる組み合わせ。
+// 答えの絵をどこに置くかも、いちばん小さくなる所
+function moveCost(b, x, y, tc) {
+  const d = Math.abs(b.x - x) + Math.abs(b.y - y);
+  let best = Infinity;
+  for (let k = 0; k < 4; k++) {
+    if (rotColors(b.c, k).join('') !== tc) continue;
+    const r = Math.min(k, 4 - k);
+    if (r % 2 !== d % 2) continue;      // 1手ごとに位置と向きの偶奇が一緒に変わるので、合わない組み合わせは無理
+    best = Math.min(best, Math.max(d, r));
+  }
+  return best;
+}
+// 割り当て問題（ハンガリー法）。a[i][j] の i ごとに別の j を選んだ合計の最小
+function minAssign(a) {
+  const n = a.length, INF = 1e9, u = new Array(n + 1).fill(0), v = new Array(n + 1).fill(0), p = new Array(n + 1).fill(0), way = new Array(n + 1).fill(0);
+  for (let i = 1; i <= n; i++) {
+    p[0] = i; let j0 = 0; const minv = new Array(n + 1).fill(INF), used = new Array(n + 1).fill(false);
+    do {
+      used[j0] = true; const i0 = p[j0]; let delta = INF, j1 = 0;
+      for (let j = 1; j <= n; j++) if (!used[j]) {
+        const cur = Math.min(a[i0 - 1][j - 1], 1e6) - u[i0] - v[j];
+        if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+        if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+      }
+      for (let j = 0; j <= n; j++) if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta;
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+  }
+  let sum = 0; for (let j = 1; j <= n; j++) sum += Math.min(a[p[j] - 1][j - 1], 1e6);
+  return sum;
+}
 function lowerBound(s, t) {
-  const at = new Map(s.map(b => [key(b.x, b.y), b.c.join('')]));
   const tc = t.map(b => b.c.join(''));
-  let best = t.length;
-  const tried = new Set();
-  t.forEach((a, i) => s.forEach(b => {
-    if (b.c.join('') !== tc[i]) return;
-    const dx = b.x - a.x, dy = b.y - a.y, k = key(dx, dy);
-    if (tried.has(k)) return;
-    tried.add(k);
-    let miss = 0;
-    t.forEach((c, j) => { if (at.get(key(c.x + dx, c.y + dy)) !== tc[j]) miss++; });
-    best = Math.min(best, miss);
-  }));
+  let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity, tx0 = Infinity, ty0 = Infinity;
+  for (const b of s) { sx0 = Math.min(sx0, b.x); sy0 = Math.min(sy0, b.y); sx1 = Math.max(sx1, b.x); sy1 = Math.max(sy1, b.y); }
+  for (const b of t) { tx0 = Math.min(tx0, b.x); ty0 = Math.min(ty0, b.y); }
+  let best = Infinity;
+  for (let ox = sx0 - 2; ox <= sx1 + 2; ox++) for (let oy = sy0 - 2; oy <= sy1 + 2; oy++) {
+    const a = s.map(b => t.map((c, j) => moveCost(b, c.x - tx0 + ox, c.y - ty0 + oy, tc[j])));
+    best = Math.min(best, minAssign(a));
+  }
   return best;
 }
 
@@ -450,53 +483,55 @@ function makeStart(target, d, seed) {
 }
 
 // 各字のくずし（固定）。makeStart(target, lv.d, lv.name) で作ったもの（1手 = 90°、島が分かれない手だけ）を、そのままデータにした。
-// 1ブロック = 「x,y,色4つ（左上・右上・右下・左下、0=白 1=黒）」。作り直すときは makeStart で作って、ここを置き換える
+// わ・を・ん は手数を指定して作ったもの（下のそれぞれの行に書いた）。
+// 3×3 = 9 ブロック。1ブロック = 「x,y,色4つ（左上・右上・右下・左下、0=白 1=黒）」。作り直すときは makeStart で作って、ここを置き換える
 const START_DATA = {
-  あ: '17,18,0100 19,18,0111 20,18,0011 21,18,0001 18,19,0000 19,19,0111 20,19,0111 21,19,0001 18,20,0101 19,20,0110 20,20,0101 21,20,0110 17,20,1010 19,21,1110 20,21,0000 21,21,0101',
-  い: '18,18,0001 19,18,0000 20,18,0000 22,18,1000 18,19,1001 19,19,0000 20,19,0000 21,19,0110 18,20,1001 19,20,0000 20,21,0000 21,20,0110 18,21,0100 19,23,0101 20,22,0000 21,21,0000',
-  う: '18,18,0000 19,18,1100 20,18,1010 21,18,0000 18,19,0010 19,19,0011 20,19,0011 21,19,0000 17,20,0000 19,20,0000 20,20,0000 22,20,0011 18,21,0000 19,21,0011 20,21,0101 22,21,0000',
-  え: '18,18,0000 19,18,1100 20,18,1100 22,18,0000 18,19,1100 19,19,1100 22,19,1101 21,18,0000 17,20,0000 19,20,0111 20,20,0001 21,20,0000 18,21,0101 19,21,0000 20,22,0101 21,21,0011',
-  お: '18,18,0011 18,17,1110 20,18,0001 22,19,1010 18,19,0000 19,19,1011 20,19,0011 21,19,0100 18,20,0101 19,20,1001 20,20,0000 21,20,1010 18,21,1010 19,21,1001 21,21,0100 22,21,1010',
-  か: '17,18,0000 19,18,1001 20,18,0000 21,18,0001 18,18,1001 19,19,1101 20,19,1010 22,18,0110 18,20,0010 19,20,1000 20,20,0110 22,20,0000 18,22,1010 19,21,0010 20,21,0101 21,21,0000',
-  き: '18,18,0010 19,18,0011 20,16,1011 21,17,0010 18,19,0010 19,19,0011 21,19,1101 22,18,1100 18,20,0010 19,20,0000 20,20,0100 21,20,0001 18,21,0100 19,21,0011 21,22,1100 21,21,0000',
-  く: '17,18,0000 19,18,0000 20,18,0101 21,18,0000 18,19,0000 19,19,0101 20,19,0000 21,19,0000 17,20,0000 19,20,1010 20,20,0000 21,20,0000 19,22,0000 19,21,0000 21,21,0101 22,21,0000',
-  け: '17,18,0010 19,18,0000 20,18,0110 20,17,0000 17,19,0011 19,19,1100 20,19,1110 21,19,1100 18,19,0111 19,20,0000 20,20,0110 22,20,0000 18,21,1000 19,21,0000 20,21,0101 21,22,0000',
-  こ: '17,18,1000 18,17,1100 20,18,1100 22,18,0100 18,19,0000 19,19,0000 21,19,0000 22,19,0000 18,20,0001 19,20,0000 20,19,0000 21,20,0000 18,21,1010 19,22,1001 20,22,1001 21,21,0011',
-  さ: '18,17,0000 18,18,0000 21,18,1100 22,18,0000 18,19,0011 19,18,0110 20,19,1101 21,19,1100 18,20,0010 19,20,0000 20,20,0100 21,20,0001 18,21,0100 19,22,1001 20,22,0110 21,21,0000',
-  し: '18,17,0011 19,17,0000 20,18,0000 22,19,0000 18,19,0110 19,19,0000 20,19,0000 21,19,0000 17,20,0011 18,20,0000 20,21,0000 21,20,0010 18,21,0000 19,21,1010 19,22,0011 21,21,1000',
-  す: '17,18,0110 19,18,0011 22,18,1101 21,17,0110 18,19,0000 19,19,0010 20,19,0111 22,19,0000 18,21,0000 19,20,1010 21,20,1110 22,20,0000 18,22,0000 19,21,0010 20,21,0101 22,21,0000',
-  せ: '18,17,0000 19,18,1001 21,18,0000 21,17,0011 18,19,1100 19,19,1101 20,19,1100 21,19,1101 18,20,0000 19,20,1001 20,21,0000 22,21,0010 18,22,0000 18,21,0101 21,22,0011 21,21,0011',
-  そ: '18,18,0100 20,18,0110 20,17,1111 21,18,1000 18,20,0100 19,19,1111 20,19,0011 21,19,0001 17,20,0000 19,20,0101 21,21,1000 22,20,0000 19,22,0000 19,21,1010 20,21,0011 21,22,1000',
-  た: '18,19,0110 17,18,1110 19,18,0010 21,18,0000 17,19,0100 19,19,1000 20,19,0011 21,19,0011 16,20,1001 19,21,0000 20,20,0010 22,21,0000 18,21,0101 20,21,0000 21,21,0101 21,20,0110',
-  ち: '18,17,0100 19,18,1101 19,17,0011 21,18,0001 18,19,0000 19,20,1010 21,19,0000 22,19,0000 17,18,0100 17,20,0011 20,18,0011 22,21,1010 18,21,0000 19,22,0110 20,21,1100 21,20,1010',
-  つ: '18,18,0011 20,17,1100 19,17,1100 19,19,0000 17,18,0000 18,19,0000 20,18,0000 21,16,0101 18,21,0000 18,20,0000 21,19,0000 21,20,0110 17,20,0000 19,22,0001 20,22,1001 22,20,0010',
-  て: '18,18,1100 21,18,0011 21,16,0110 22,17,1101 18,20,0000 18,19,0000 20,19,0101 22,19,0000 17,20,0000 19,19,0000 21,20,1100 21,19,0000 17,21,0000 17,22,0000 20,22,1000 20,21,0110',
-  と: '18,18,1001 21,17,0000 20,18,0000 21,20,0000 17,19,0000 18,19,0111 20,19,1100 21,19,1000 17,20,1010 20,20,0000 19,20,0000 21,21,0000 18,22,0101 18,21,0110 19,23,0110 20,21,1001',
-  な: '18,20,0011 19,18,1011 20,17,0010 21,17,0010 17,20,0010 19,19,1000 20,19,0000 22,18,0110 18,21,1010 19,20,0010 20,20,0111 21,18,0001 19,22,0000 18,22,1010 20,22,1010 21,22,0010',
-  に: '20,17,0011 19,17,0100 20,19,0110 21,18,0011 17,17,0011 18,17,0000 22,19,0000 22,20,0000 18,20,1001 19,19,0000 20,20,0000 21,20,0000 18,21,1001 21,21,0001 19,21,1001 21,22,1001',
-  ぬ: '18,17,0001 19,18,0000 21,17,1001 21,18,0000 17,19,1100 19,21,0101 21,19,1011 22,18,1010 17,20,0011 19,20,1101 18,19,0001 21,20,1110 20,22,0101 18,21,0101 20,21,0100 21,22,1011',
-  ね: '19,17,0000 18,17,1001 19,19,0011 22,20,0000 18,20,1001 19,20,1011 21,19,0000 20,18,1001 17,19,1000 18,21,1001 20,20,0011 23,20,1110 19,21,0100 20,22,0110 22,21,1110 21,21,0110',
-  の: '18,18,0010 19,17,1101 18,19,1001 21,18,0001 17,19,0011 19,16,1100 20,18,0000 20,19,1100 17,21,1001 20,20,1100 18,20,0000 22,20,0011 18,21,1010 19,21,0101 19,22,0000 21,19,0101',
-  は: '17,18,1100 19,18,1100 20,18,0011 21,18,1011 18,19,1001 20,20,0000 21,21,0000 21,19,1001 16,19,1100 19,22,0101 17,20,1001 21,20,1101 19,21,0011 18,23,0101 21,22,1100 22,22,0010',
-  ひ: '18,17,1001 17,18,0100 19,17,1000 20,18,0000 18,19,0010 20,17,0001 21,17,0000 21,19,0111 18,20,0110 20,19,0000 20,20,0000 21,20,0110 18,21,0100 22,21,0110 19,22,1100 20,22,0010',
-  ふ: '19,18,0000 21,17,1001 21,16,1000 22,18,0000 19,19,0000 20,18,1010 21,19,0000 22,20,0100 18,17,1100 20,20,0010 20,19,1000 21,21,1100 19,21,0100 19,20,1001 19,23,0001 20,22,0001',
-  へ: '17,19,0000 20,18,1000 20,19,0000 22,20,0000 18,21,0101 19,21,0001 19,19,1000 20,20,0000 18,22,0000 16,19,0000 19,22,0010 21,21,0010 18,20,0000 20,23,0000 21,22,0000 21,23,0001',
-  ほ: '18,17,1100 20,20,1001 19,18,0111 21,19,1001 16,18,1100 17,18,1001 19,19,0111 22,21,0110 17,19,1001 18,19,0101 21,21,1011 20,21,0011 17,22,1001 19,22,0101 20,23,0111 18,23,0000',
-  ま: '18,17,0001 19,18,0011 18,16,1011 21,18,0001 17,18,0010 16,19,0110 22,17,1110 23,18,1000 17,20,0001 19,22,0011 21,20,1101 22,19,0100 18,21,1010 19,19,1100 20,21,1000 20,22,0001',
-  み: '19,19,0011 20,19,1110 20,17,0000 21,18,0001 17,19,0000 18,19,1100 21,19,0000 22,19,0011 19,22,1010 18,22,1101 20,20,1100 22,17,1101 17,22,1010 19,21,0101 20,21,0010 22,20,1000',
-  む: '19,19,0000 19,18,1001 23,18,0000 22,17,1010 15,18,0011 16,19,1011 18,17,0010 22,19,0010 17,18,1010 17,19,0011 20,20,0000 21,20,0000 19,22,0001 18,22,1010 20,21,0011 21,22,1010',
-  め: '19,18,0001 20,21,0000 21,17,0110 20,19,0000 18,17,0110 19,20,1010 17,20,0111 22,18,1010 19,19,1001 17,22,1110 21,19,1000 22,20,1100 18,21,1010 20,22,1010 21,23,0000 22,24,0101',
-  も: '18,19,0100 19,17,1110 19,16,0110 18,18,0010 17,20,1000 19,19,0111 21,20,0011 22,19,0010 16,19,0000 20,21,0110 20,19,0000 23,21,0100 15,20,0000 20,20,0100 19,21,1001 22,20,0101',
-  や: '19,17,0000 18,18,0011 22,18,0110 23,18,0000 18,21,1100 18,19,1011 19,20,0011 21,19,1010 17,22,0000 21,17,0011 22,21,0001 22,20,1010 17,20,0000 18,22,1001 20,21,0000 21,22,0000',
-  ゆ: '18,18,0100 20,18,0100 19,17,1110 21,17,0010 17,19,0111 21,19,0010 20,16,1100 22,18,1001 18,20,1001 17,21,0001 22,20,1110 22,22,1010 18,22,0000 18,23,0001 21,21,0001 21,22,0000',
-  よ: '19,19,0000 19,17,0000 22,18,1011 21,18,1100 18,17,0000 20,20,0000 18,18,0011 23,20,0000 18,16,0101 17,21,1001 19,21,1101 22,20,0110 18,21,1010 16,22,0011 21,19,0001 20,22,0000',
-  わ: '18,16,0000 19,17,0011 17,17,0011 22,20,0000 19,20,0011 21,18,1110 20,18,0000 22,17,0101 18,18,0010 19,19,0011 21,21,0000 21,20,1001 19,22,1000 19,21,1001 20,22,0001 21,23,1000',
-  を: '17,19,1000 20,18,1011 20,17,0110 21,20,0001 20,16,0000 18,20,1101 20,19,0100 22,19,0000 18,22,0001 20,22,0001 19,18,0111 19,21,1001 20,20,0000 19,23,1010 20,23,0011 22,21,0110',
-  ら: '16,18,0000 19,18,0011 19,16,0110 20,17,0000 17,19,1100 19,20,0000 22,18,0000 21,20,0000 16,20,0100 18,19,0011 21,19,0011 22,20,1000 19,21,0000 19,22,0110 22,21,1100 20,20,1000',
-  り: '17,16,0001 18,17,0000 19,17,0100 20,17,0100 18,20,0011 21,19,0000 20,18,0000 22,20,0110 17,21,0110 19,21,0001 23,21,0000 20,20,0011 18,21,0000 21,20,0001 22,22,1010 22,23,0000',
-  る: '15,19,0001 18,17,0011 20,17,1110 21,18,0000 19,18,0000 16,18,1101 17,18,0011 22,19,0000 18,19,1010 17,19,1001 19,20,0010 21,20,1010 18,22,0000 19,23,1110 18,21,1110 22,21,0001',
-  れ: '18,18,0000 18,21,1001 21,17,0011 22,18,0000 15,21,1001 17,19,1101 22,19,1001 23,19,0000 17,22,1010 19,21,1100 16,20,0110 21,20,0000 16,22,0000 20,21,1100 21,22,0001 22,21,1001',
-  ろ: '18,17,1000 20,17,0011 19,17,0111 20,15,0000 17,18,0000 20,20,0111 20,18,1001 22,17,0000 18,21,1010 19,19,0000 17,21,0000 21,16,1010 19,21,0000 17,23,1000 21,20,1100 16,22,1000',
+  あ: '17,18,0110 19,18,1011 20,18,0011 18,19,0010 19,19,1011 20,19,1001 18,21,0101 19,21,1011 20,20,0110',
+  い: '17,18,0010 19,18,0000 21,18,1000 18,19,1001 19,19,0000 20,19,0110 18,20,1010 19,21,0000 20,20,0100',
+  う: '18,19,0010 19,18,1100 20,18,1000 17,19,0010 19,19,1100 20,19,0001 18,20,0000 19,20,0011 20,21,0100',
+  え: '18,18,0100 19,18,1100 20,18,0000 18,19,1100 20,19,1111 21,19,0001 18,21,1010 19,20,0000 21,20,0111',
+  お: '19,18,1001 20,17,1011 20,18,0110 18,19,0010 19,19,1011 20,19,0001 18,20,1010 19,21,0011 20,20,0101',
+  か: '18,18,0110 21,18,0000 20,17,0101 18,19,1110 19,19,1100 20,19,0001 19,20,0011 18,21,0000 20,20,1001',
+  き: '17,18,1000 19,17,0111 20,18,1100 18,19,0100 20,19,0110 20,20,1110 18,20,0100 19,20,0011 21,19,0000',
+  く: '19,18,0000 19,17,1010 20,17,0000 18,19,0110 19,19,0000 21,19,0000 18,21,0000 19,21,0101 20,20,0000',
+  け: '18,19,0010 19,18,0011 20,18,1011 17,20,1001 19,19,0000 21,19,1100 18,20,1000 21,20,1100 20,21,0100',
+  こ: '18,18,0100 20,18,1001 20,17,0011 17,19,0000 19,19,0000 20,21,0000 18,20,1010 20,20,1001 21,20,0010',
+  さ: '18,18,0011 19,17,1011 21,18,1001 18,19,0001 20,18,0111 20,19,0000 18,20,1010 21,20,1100 20,21,1000',
+  し: '20,18,1001 19,17,0000 20,17,0000 18,19,0110 19,19,0000 21,20,0000 18,20,0100 19,20,0011 20,21,1010',
+  す: '16,18,1100 19,18,0111 21,18,1001 17,19,1100 17,20,0111 20,19,0000 18,21,0010 19,20,1110 20,20,0000',
+  せ: '18,19,1110 20,17,0011 20,18,1011 17,18,0110 19,19,0010 20,19,0110 18,20,0100 19,20,0011 21,20,0010',
+  そ: '18,18,0100 20,17,1101 19,18,0000 18,19,0101 19,19,1110 21,18,0010 19,20,0000 18,20,0101 20,19,1000',
+  た: '17,18,1110 20,17,0011 20,20,0000 18,17,1001 19,18,0001 20,19,0011 18,20,0110 19,20,0010 20,21,1001',
+  ち: '18,19,0001 17,18,1011 20,19,1000 19,19,0000 19,21,1110 21,18,0100 18,20,0000 19,20,1100 20,20,0101',
+  つ: '18,18,0011 18,17,0011 19,18,0000 17,18,0000 21,20,0000 20,19,1010 18,20,0000 19,21,1001 20,21,0100',
+  て: '16,19,1001 17,18,1011 18,18,1000 16,18,0100 19,18,0001 19,19,0000 18,21,1000 18,20,1001 16,20,0100',
+  と: '18,17,0000 19,18,0110 20,20,1100 19,20,0010 20,18,1100 21,19,0000 18,19,0010 19,17,1001 21,20,1001',
+  な: '19,19,1101 19,18,0011 21,18,0010 18,19,0101 17,19,0011 20,18,0111 19,21,0010 18,20,0111 21,19,0110',
+  に: '17,18,0011 17,19,1001 19,18,0110 16,20,0011 18,20,0000 19,19,1000 17,20,0011 19,20,1010 20,20,0011',
+  ぬ: '19,18,1100 20,17,0111 21,20,0010 18,19,1101 19,19,0101 22,19,1001 18,21,1001 20,19,1001 19,20,1111',
+  ね: '18,18,0111 18,19,0010 20,18,0000 17,19,1011 20,17,0001 20,20,0011 19,19,0110 21,19,0011 19,20,1011',
+  の: '20,17,0100 20,19,1100 21,16,0010 19,16,1001 21,17,1001 22,18,0011 20,18,1010 19,18,0110 21,20,1100',
+  は: '18,16,0100 18,17,1100 18,18,1110 18,19,0110 19,19,1100 20,19,1011 18,20,1001 19,21,1101 21,18,0011',
+  ひ: '18,18,1100 18,19,0000 21,18,0110 17,18,1001 19,20,0000 20,20,0011 18,20,0100 17,21,1001 20,19,0001',
+  ふ: '18,17,0010 19,17,1001 20,18,0001 17,19,1000 20,21,0101 21,20,0010 18,20,0010 19,21,1110 21,19,0100',
+  へ: '18,19,0000 19,20,0100 21,19,0000 16,19,0101 20,19,1000 20,20,0010 18,18,0000 17,20,0000 20,21,0010',
+  ほ: '18,18,1001 18,17,0011 19,18,1011 17,19,0011 19,20,1001 19,19,1110 20,20,0110 18,19,1111 21,21,1101',
+  ま: '17,18,1000 19,17,1101 20,17,1001 17,17,1000 19,18,0111 19,21,1001 18,17,0011 18,20,1111 18,19,0101',
+  み: '19,17,0011 18,18,1000 20,20,0001 18,20,0100 19,20,0111 21,19,0111 18,19,0101 22,20,0100 20,19,0011',
+  む: '19,16,1011 19,17,0010 22,17,0101 19,20,1101 20,17,0000 20,19,0010 19,21,0011 19,19,0110 21,18,1010',
+  め: '18,19,1100 18,20,1110 19,19,0001 16,21,1101 20,20,0101 21,19,0011 17,21,1100 19,21,0000 21,21,0101',
+  も: '16,18,0010 21,19,0111 22,18,0000 17,19,0001 18,18,1110 20,19,0000 18,21,0000 19,20,1010 18,20,0101',
+  や: '17,18,1011 19,19,1110 20,21,1000 18,18,0011 18,19,0010 19,21,0011 18,21,0011 18,20,0000 19,22,0001',
+  ゆ: '17,20,1000 20,20,1011 21,18,1000 18,19,0111 18,21,0011 19,22,1001 18,22,0000 19,21,0111 20,19,0100',
+  よ: '18,19,0000 20,18,1100 20,17,1001 19,18,0010 22,19,1011 21,20,0011 18,20,1010 20,19,1101 19,19,0000',
+  わ: '18,19,1100 18,17,0010 20,19,1000 16,21,1110 19,16,0100 21,18,1001 17,20,1101 19,18,0000 20,18,0101',   // 下限 18 手（指定）
+  を: '17,18,1000 20,17,0111 17,17,0010 19,18,0101 20,19,1101 19,16,0011 20,21,0000 18,18,0101 20,20,0011',   // 下限 20 手（指定）
+  ら: '19,17,0001 19,19,0110 20,18,0000 17,19,0011 18,20,1100 20,20,0000 17,21,0010 19,21,1001 21,17,0010',
+  り: '18,19,1100 18,18,0000 20,17,1100 19,19,1011 20,18,0000 19,17,1100 18,20,1000 19,21,1010 20,22,0000',
+  る: '18,20,0100 20,18,1111 21,20,0100 19,19,1010 19,20,1001 20,19,1010 16,19,0000 17,20,1111 21,21,0101',
+  れ: '20,18,0111 19,19,0001 21,19,0100 22,18,1110 19,21,0010 20,19,1001 18,18,0110 19,20,0000 20,21,1101',
+  ろ: '19,19,0100 18,19,1111 21,21,0010 17,20,0101 16,19,0110 20,19,1010 18,21,0000 19,21,1001 20,21,1010',
+  ん: '20,20,0110 19,20,0000 18,20,0000 20,19,1110 19,19,0100 18,19,0000 20,18,0110 19,18,1010 18,18,0101',   // 字ごと 180°（位置も向きも）。下限 22 手、見つかった解 42 手
 };
 function startFromData(str) {
   return str.split(' ').map(t => { const [x, y, c] = t.split(','); return { x: +x, y: +y, c: [...c].map(Number) }; });
@@ -522,9 +557,9 @@ function updateInfo() {
   const info = document.getElementById('info');
   info.textContent = '';
   const label = document.createElement('span'); label.className = 'dotLabel';
-  label.setAttribute('aria-label', `${KANA_ROWS[lv.row].name}行`);
-  label.append(dotCanvas(KANA[KANA_ROWS[lv.row].name]), dotCanvas(GYO));
-  info.append(label, ` ${lv.col + 1}/5`);
+  label.setAttribute('aria-label', lv.name);
+  label.append(dotCanvas(KANA[lv.name]));
+  info.append(label);
   document.getElementById('moves').textContent = `Moves ${moves}`;
   document.getElementById('undo').disabled = history.length === 0;
 }
@@ -677,8 +712,8 @@ function animate(bi, px, py, a0, a1, m) {
     updateInfo(); draw(); setCamera(true);
     if (picKey(state) === picKey(target)) {
       cleared = true;
-      if (LEVELS[level].col === 4) markRowCleared(LEVELS[level].row);
-      document.getElementById('next').textContent = LEVELS[level].col < 4 ? 'Next' : 'Menu';
+      recordClear(LEVELS[level].name, moves);
+      document.getElementById('next').textContent = 'Menu';
       setTimeout(() => {
         document.getElementById('clearInfo').textContent = `${moves} moves`;
         document.getElementById('clear').classList.add('show');
@@ -785,9 +820,8 @@ document.getElementById('undo').onclick = () => {
   if (anim || flick || !history.length) return;
   state = history.pop(); moves--; sel = null; updateInfo(); draw(); setCamera(true);
 };
-document.getElementById('next').onclick = () => {
-  if (LEVELS[level].col < 4) { level++; newPuzzle(); }
-  else { document.getElementById('clear').classList.remove('show'); showSelect(); }
+document.getElementById('next').onclick = () => {   // クリアしたら、字を選ぶ画面に戻る
+  document.getElementById('clear').classList.remove('show'); showSelect();
 };
 // ゲームの見た目の確認ダイアログ。Yes なら onYes を呼ぶ。No・Esc・外側を押すと閉じるだけ。最初は No にフォーカス
 function askConfirm(msg, onYes, opts = {}) {
@@ -829,7 +863,7 @@ document.getElementById('mReturn').onclick = () => closeMenu();
 document.getElementById('mReset').onclick = () => { closeMenu(); resetPuzzle(); };
 document.getElementById('mTop').onclick = () => {
   closeMenu(false);
-  askConfirm('やめると、この行は\n最初の字からやり直しです。\nやめますか？', showSelect, { returnFocus: menuBtn });
+  askConfirm('この字をやめて、\n字を選ぶ画面にもどりますか？', showSelect, { returnFocus: menuBtn });
 };
 // Manual はメニューから開き、閉じるとメニューに戻る
 function closeManual() {
@@ -849,50 +883,68 @@ document.getElementById('manualClose').onclick = closeManual;
 manualBox.onclick = e => { if (e.target === manualBox) closeManual(); };
 window.addEventListener('resize', resize);
 
-// ---- 進み具合（クリアした字） ----
-// 行を選ぶと、その行の5字（あいうえお など）を順に全部クリアしないといけない。途中でやめると最初から
-const SAVE_KEY = 'patapict.rows';
-let clearedRows;
-try { clearedRows = new Set(JSON.parse(localStorage.getItem(SAVE_KEY) || '[]')); } catch (e) { clearedRows = new Set(); }
-function markRowCleared(r) {
-  clearedRows.add(r);
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify([...clearedRows])); } catch (e) { }
+// ---- 進み具合：クリアした字と、そのときの手数（いちばん少ない手数を残す） ----
+// 字は1字ずつ選んで遊び、クリアしたらおしまい（選ぶ画面に戻る）
+const SAVE_KEY = 'patapict.best';
+let bestMoves;
+try { bestMoves = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) { bestMoves = {}; }
+function recordClear(ch, n) {
+  if (!(bestMoves[ch] <= n)) bestMoves[ch] = n;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(bestMoves)); } catch (e) { }
 }
 
 // ---- ステージ選択 ----
-// 字の 8×8 ドット絵を小さな canvas に描く
-function kanaCanvas(ch) {
-  const c = document.createElement('canvas'); c.width = 8; c.height = 8;
+// クリアした字の色：文字の黒に虹色を 50% のせる。左上 (0,0) を 1 色目に、斜めに 1 段ずつ次の色
+// （6×6 なので右下まで 11 段。7 色をくり返す）
+const RAINBOW = ['#e60012', '#f39800', '#fff100', '#009944', '#0068b7', '#1d2088', '#920783'];
+function mix(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const A = p(a), B = p(b);
+  return 'rgb(' + A.map((v, i) => Math.round(v * (1 - t) + B[i] * t)).join(',') + ')';
+}
+// 字のドット絵（6×6）を小さな canvas に描く。done ならクリアした色
+function kanaCanvas(ch, done) {
+  const c = document.createElement('canvas'); c.width = KANA[ch][0].length; c.height = KANA[ch].length;
   const g = c.getContext('2d');
-  KANA[ch].forEach((row, y) => [...row].forEach((v, x) => { g.fillStyle = KANA_PAL.fill[PIX[v]]; g.fillRect(x, y, 1, 1); }));
+  KANA[ch].forEach((row, y) => [...row].forEach((v, x) => {
+    g.fillStyle = PIX[v] && done ? mix(KANA_PAL.fill[1], RAINBOW[(x + y) % RAINBOW.length], 0.5) : KANA_PAL.fill[PIX[v]];
+    g.fillRect(x, y, 1, 1);
+  }));
   return c;
 }
-function pickButton(ch, label, done, onclick) {
+function pickButton(ch, done, onclick) {
   const b = document.createElement('button');
   b.className = 'pick' + (done ? ' done' : '');
-  b.setAttribute('aria-label', ch + (done ? '（クリア）' : ''));
-  b.appendChild(kanaCanvas(ch));
-  if (label) { const t = document.createElement('div'); t.className = 'prog pix'; t.textContent = label; b.appendChild(t); }
+  b.setAttribute('aria-label', ch + (done ? `（クリア ${bestMoves[ch]} 手）` : ''));
+  b.appendChild(kanaCanvas(ch, done));
   b.onclick = onclick;
   return b;
 }
-// 3×3 の行を出す。押すとその行の最初の字から始まる
+// 46 字を五十音表の形に並べる。縦書きの表：あいうえお が縦に 1 列、右の あ行 から左の わ行 へ 10 列。空きは空白
+const GOJUON = ['あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'や ゆ よ', 'らりるれろ', 'わ を ん'];
 function showSelect() {
   const grid = document.getElementById('rowGrid');
   grid.innerHTML = '';
-  document.getElementById('selTitle').textContent = '行をえらんでください';
-  KANA_ROWS.forEach((r, i) => {
-    const done = clearedRows.has(i);
-    grid.appendChild(pickButton(r.chars[0], done ? 'CLEAR' : '', done, () => startStage(i * 5)));
-  });
+  document.getElementById('selTitle').textContent = '字をえらんでください';
+  const cells = [];   // 上の段から、右の列から左へ
+  for (let r = 0; r < 5; r++) for (let c = GOJUON.length - 1; c >= 0; c--) cells.push(GOJUON[c][r] || ' ');
+  for (const ch of cells) {
+    if (ch === ' ') { grid.appendChild(document.createElement('div')); continue; }
+    const i = LEVELS.findIndex(lv => lv.name === ch);
+    grid.appendChild(pickButton(ch, ch in bestMoves, () => startStage(i)));
+  }
   document.getElementById('select').classList.add('show');
   sizeSelect();
 }
-// 行選びの字は、ボタンの幅いっぱい近くまで大きく。ドットがそろうよう 8px 単位
+// 字の大きさは、画面の幅と高さに収まるいちばん大きいもの。ドットがそろうよう 6px 単位（6×6 ドット）
 function sizeSelect() {
-  const grid = document.getElementById('rowGrid');
-  const col = (grid.clientWidth - 24 - 20) / 3;
-  const px = Math.max(48, Math.floor((col - 16) / 8) * 8);
+  const sel = document.getElementById('select'), grid = document.getElementById('rowGrid');
+  const copy = document.getElementById('copyright');
+  const cols = GOJUON.length, rows = 5;
+  const w = sel.clientWidth - 24 - 24 - 4 * (cols - 1);                // 画面の左右の余白・枠の内側・すき間
+  const h = innerHeight - (grid.getBoundingClientRect().top + sel.scrollTop) - copy.offsetHeight - 16 - 24 - 24 - 4 * (rows - 1);
+  const cell = Math.min(w / cols, h / rows) - 4;                       // ボタンの内側の余白
+  const px = Math.max(18, Math.floor(cell / 6) * 6);
   grid.style.setProperty('--glyph', px + 'px');
 }
 window.addEventListener('resize', () => { if (document.getElementById('select').classList.contains('show')) sizeSelect(); });
