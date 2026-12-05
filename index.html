@@ -58,12 +58,11 @@
   #clearInfo { font-size: 16px; }
   #clear button { flex: none; padding: 12px 40px; }
   /* ステージ選択 */
-  #select { position: fixed; inset: 0; background: #f3f4f6; display: none; flex-direction: column; align-items: center; gap: 16px; padding: 24px 12px; overflow-y: auto; }
+  #select { position: fixed; inset: 0; background: #f3f4f6; display: none; flex-direction: column; align-items: center; gap: 16px; padding: 20px 12px 24px; overflow-y: auto; }
   #select.show { display: flex; }
-  #select h1 { font-size: 48px; margin: 8px 0; }
-  #selTitle { font-size: 18px; min-height: 24px; }
-  /* 46 字を五十音表の形（あいうえお が縦）に 10 列 × 5 段。盤と同じ色の角丸で囲む */
-  #rowGrid { flex: none; display: grid; gap: 4px; padding: 12px; grid-template-columns: repeat(10, auto); justify-content: center;
+  #select h1 { font-size: 48px; margin: 6px 0 3px; }   /* 上下のすき間を2割詰めた（上 32→26、下 24→19） */
+  /* 46 字を五十音表の形に並べる（列の数は JS で縦画面 5・横画面 10）。盤と同じ色の角丸で囲む */
+  #rowGrid { flex: none; display: grid; gap: 2px; padding: 8px; justify-content: center;
     background: #e1e3e7; border-radius: 8px; }
   .pick { flex: none; display: flex; align-items: center; justify-content: center; padding: 2px; background: transparent; }
   .pick:active { background: transparent; opacity: .7; }
@@ -84,22 +83,27 @@
   #confirm.apps #confirmBox { width: min(380px, calc(100% - 24px)); }
   #confirm.apps #confirmBtns { justify-content: center; }
   #confirm.apps #confirmBtns button { flex: none; width: 110px; height: 36px; padding: 0; box-sizing: border-box; }
-  /* スタート画面右上：アプリ一覧へ移動するボタン（画面の文字と同じ色で描く） */
+  /* スタート画面右上：アプリ一覧へ移動するボタン。絵は 6 割の大きさ（29px）で、白に近い薄いグレー。
+     押せる広さは 44px のまま、絵はその右上に寄せる */
   #appsBtn { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
-    flex: none; width: 48px; height: 48px; padding: 0; background: none; border: none; opacity: .7; }
-  #appsBtn:hover { opacity: 1; }
+    flex: none; width: 44px; height: 44px; padding: 0; background: none; border: none; display: flex; align-items: flex-start; justify-content: flex-end; }
+  #appsBtn:hover { filter: brightness(.85); }
   /* 幅の狭い画面では、タイトルが右上のボタンと重ならないよう、少し下げる */
-  @media (max-width: 440px) { #select { padding-top: calc(max(10px, env(safe-area-inset-top)) + 52px); } }
+  @media (max-width: 440px) { #select { padding-top: calc(max(10px, env(safe-area-inset-top)) + 40px); } }
   /* 横向きの低い画面では、すき間を詰めて、9つのボタンと著作権を1画面に収める */
   @media (max-height: 500px) {
-    #select { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
-    #select h1 { margin: 0; }
+    #select { gap: 8px; padding-top: 8px; padding-bottom: 10px; }
+    #copyright { margin-top: -2px; }   /* Manual のすぐ下（並びのすき間が 8px なので） */
+    #select h1 { margin: 0 0 -2px; }
   }
   #appsBtn:active { background: none; }
   #appsBtn:focus-visible { outline: 2px solid #0a0a0b; outline-offset: 2px; }
-  #appsBtn canvas { width: 48px; height: 48px; image-rendering: pixelated; display: block; }
+  #appsBtn canvas { width: 29px; height: 29px; image-rendering: pixelated; display: block; }
   /* 著作権の表示（スタート画面の一番下）と LICENSE の画面 */
-  #copyright { flex: none; margin-top: auto; padding: 6px 8px; background: none; font-size: 11px; color: #0a0a0b; opacity: .45; }
+  /* スタート画面の一番下：Manual ボタン、その下に著作権 */
+  #selManual { flex: none; width: 160px; padding: 10px 0; }
+  #selManual:focus-visible { outline: 2px solid #0a0a0b; outline-offset: 2px; }
+  #copyright { flex: none; margin-top: -10px; padding: 6px 8px; background: none; font-size: 11px; color: #0a0a0b; opacity: .45; }
   #copyright:hover, #copyright:focus-visible { opacity: .8; }
   #copyright:focus-visible { outline: 2px solid #0a0a0b; }
   #copyright:active { background: none; }
@@ -149,8 +153,8 @@
 <div id="select">
   <button id="appsBtn" aria-label="App list"><canvas width="16" height="16"></canvas></button>
   <h1 class="pix">PataPict</h1>
-  <div id="selTitle"></div>
   <div id="rowGrid"></div>
+  <button id="selManual" class="pix" aria-haspopup="dialog">Manual</button>
   <button id="copyright" aria-haspopup="dialog">© 2026 daisuqe. All rights reserved.</button>
 </div>
 <div id="license" role="dialog" aria-modal="true" aria-label="License">
@@ -865,20 +869,23 @@ document.getElementById('mTop').onclick = () => {
   closeMenu(false);
   askConfirm('この字をやめて、\n字を選ぶ画面にもどりますか？', showSelect, { returnFocus: menuBtn });
 };
-// Manual はメニューから開き、閉じるとメニューに戻る
-function closeManual() {
-  manualBox.classList.remove('show');
-  document.removeEventListener('keydown', manualKey);
-  openMenu();
-  document.getElementById('mManual').focus();
-}
-function manualKey(e) { if (e.key === 'Escape') { e.preventDefault(); closeManual(); } }
-document.getElementById('mManual').onclick = () => {
-  closeMenu(false);
+// Manual はゲーム中のメニューか、スタート画面の一番下のボタンから開く。閉じると開いた所に戻る
+let manualFrom = 'menu';
+function openManual(from) {
+  manualFrom = from;
   manualBox.classList.add('show');
   document.addEventListener('keydown', manualKey);
   document.getElementById('manualClose').focus();
-};
+}
+function closeManual() {
+  manualBox.classList.remove('show');
+  document.removeEventListener('keydown', manualKey);
+  if (manualFrom === 'menu') { openMenu(); document.getElementById('mManual').focus(); }
+  else document.getElementById('selManual').focus();
+}
+function manualKey(e) { if (e.key === 'Escape') { e.preventDefault(); closeManual(); } }
+document.getElementById('mManual').onclick = () => { closeMenu(false); openManual('menu'); };
+document.getElementById('selManual').onclick = () => openManual('select');
 document.getElementById('manualClose').onclick = closeManual;
 manualBox.onclick = e => { if (e.target === manualBox) closeManual(); };
 window.addEventListener('resize', resize);
@@ -894,7 +901,7 @@ function recordClear(ch, n) {
 }
 
 // ---- ステージ選択 ----
-// クリアした字の色：文字の黒に虹色を 50% のせる。左上 (0,0) を 1 色目に、斜めに 1 段ずつ次の色
+// クリアした字の色：虹色 70%・文字の黒 30% を混ぜる。左上 (0,0) を 1 色目に、斜めに 1 段ずつ次の色
 // （6×6 なので右下まで 11 段。7 色をくり返す）
 const RAINBOW = ['#e60012', '#f39800', '#fff100', '#009944', '#0068b7', '#1d2088', '#920783'];
 function mix(a, b, t) {
@@ -907,7 +914,7 @@ function kanaCanvas(ch, done) {
   const c = document.createElement('canvas'); c.width = KANA[ch][0].length; c.height = KANA[ch].length;
   const g = c.getContext('2d');
   KANA[ch].forEach((row, y) => [...row].forEach((v, x) => {
-    g.fillStyle = PIX[v] && done ? mix(KANA_PAL.fill[1], RAINBOW[(x + y) % RAINBOW.length], 0.5) : KANA_PAL.fill[PIX[v]];
+    g.fillStyle = PIX[v] && done ? mix(KANA_PAL.fill[1], RAINBOW[(x + y) % RAINBOW.length], 0.7) : KANA_PAL.fill[PIX[v]];
     g.fillRect(x, y, 1, 1);
   }));
   return c;
@@ -920,14 +927,20 @@ function pickButton(ch, done, onclick) {
   b.onclick = onclick;
   return b;
 }
-// 46 字を五十音表の形に並べる。縦書きの表：あいうえお が縦に 1 列、右の あ行 から左の わ行 へ 10 列。空きは空白
+// 46 字を五十音表の形に並べる。空きは空白
+//   横画面：縦書きの表。あいうえお が縦に 1 列、右の あ行 から左の わ行 へ 10 列 × 5 段
+//   縦画面：横書きの表。あいうえお が横に 1 段、上の あ行 から下の わ行 へ 5 列 × 10 段
 const GOJUON = ['あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'や ゆ よ', 'らりるれろ', 'わ を ん'];
+const isPortrait = () => innerHeight > innerWidth;
+let selPortrait = null;
 function showSelect() {
   const grid = document.getElementById('rowGrid');
   grid.innerHTML = '';
-  document.getElementById('selTitle').textContent = '字をえらんでください';
-  const cells = [];   // 上の段から、右の列から左へ
-  for (let r = 0; r < 5; r++) for (let c = GOJUON.length - 1; c >= 0; c--) cells.push(GOJUON[c][r] || ' ');
+  selPortrait = isPortrait();
+  const cells = [];
+  if (selPortrait) for (const row of GOJUON) for (let k = 0; k < 5; k++) cells.push(row[k] || ' ');   // 上の行から、あいうえお を左から右へ
+  else for (let r = 0; r < 5; r++) for (let c = GOJUON.length - 1; c >= 0; c--) cells.push(GOJUON[c][r] || ' ');   // 上の段から、右の列から左へ
+  grid.style.gridTemplateColumns = `repeat(${selPortrait ? 5 : GOJUON.length}, auto)`;
   for (const ch of cells) {
     if (ch === ' ') { grid.appendChild(document.createElement('div')); continue; }
     const i = LEVELS.findIndex(lv => lv.name === ch);
@@ -939,15 +952,22 @@ function showSelect() {
 // 字の大きさは、画面の幅と高さに収まるいちばん大きいもの。ドットがそろうよう 6px 単位（6×6 ドット）
 function sizeSelect() {
   const sel = document.getElementById('select'), grid = document.getElementById('rowGrid');
-  const copy = document.getElementById('copyright');
-  const cols = GOJUON.length, rows = 5;
-  const w = sel.clientWidth - 24 - 24 - 4 * (cols - 1);                // 画面の左右の余白・枠の内側・すき間
-  const h = innerHeight - (grid.getBoundingClientRect().top + sel.scrollTop) - copy.offsetHeight - 16 - 24 - 24 - 4 * (rows - 1);
+  const copy = document.getElementById('copyright'), man = document.getElementById('selManual');
+  const cols = selPortrait ? 5 : GOJUON.length, rows = selPortrait ? GOJUON.length : 5;
+  // 表のすぐ下に Manual、そのすぐ下に著作権（間は広げない）。残りの高さと幅は、できるだけ表を大きくするのに使う
+  const w = sel.clientWidth - 24 - 16 - 2 * (cols - 1);                // 画面の左右の余白・枠の内側・すき間
+  const cs = getComputedStyle(sel), gapY = parseFloat(cs.rowGap) || 0, padB = parseFloat(cs.paddingBottom) || 0;
+  const copyM = parseFloat(getComputedStyle(copy).marginTop) || 0;
+  const h = innerHeight - (grid.getBoundingClientRect().top + sel.scrollTop) - gapY - man.offsetHeight - (gapY + copyM) - copy.offsetHeight
+    - padB - 16 - 2 * (rows - 1);
   const cell = Math.min(w / cols, h / rows) - 4;                       // ボタンの内側の余白
   const px = Math.max(18, Math.floor(cell / 6) * 6);
   grid.style.setProperty('--glyph', px + 'px');
 }
-window.addEventListener('resize', () => { if (document.getElementById('select').classList.contains('show')) sizeSelect(); });
+window.addEventListener('resize', () => {
+  if (!document.getElementById('select').classList.contains('show')) return;
+  if (isPortrait() !== selPortrait) showSelect(); else sizeSelect();   // 縦横が変わったら並べ直す
+});
 function startStage(i) {
   level = i;
   document.getElementById('select').classList.remove('show');
@@ -975,7 +995,7 @@ const APPS_ICON = [
 ];
 (() => {
   const g = document.querySelector('#appsBtn canvas').getContext('2d');
-  g.fillStyle = '#0a0a0b';   // 画面の文字と同じ色（明るい画面なので白ではなくこの色）
+  g.fillStyle = '#cfd2d7';   // 白に近い薄いグレー（背景 #f3f4f6 の上でうっすら見える）
   APPS_ICON.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') g.fillRect(x, y, 1, 1); }));
 })();
 const IS_JA = /^ja/i.test(navigator.language || '');
